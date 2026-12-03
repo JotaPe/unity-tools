@@ -1,0 +1,38 @@
+[package]
+name = "unity-project-cleaner"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+qa = ["dep:image", "dep:windows-sys"]
+
+[[example]]
+name = "project-cleaner-capture"
+path = "examples/capture.rs"
+required-features = ["qa"]
+
+[dependencies]
+unity-ui.workspace = true
+image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+rayon = "1"
+gpui.workspace = true
+gpui-component.workspace = true
+gpui-component-assets.workspace = true
+anyhow.workspace = true
+async-channel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rfd.workspace = true
+trash = "5"
+regex = "1"
+glob = "0.3"
+uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["x11", "wayland"] }
+
+[dev-dependencies]
+tempfile.workspace = true
