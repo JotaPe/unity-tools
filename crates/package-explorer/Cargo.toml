@@ -1,0 +1,38 @@
+[package]
+name = "unity-package-explorer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Browse Unity packages without importing them into Unity"
+license = "MIT"
+
+[features]
+qa = []
+
+[[example]]
+name = "package-explorer-capture"
+path = "examples/capture.rs"
+required-features = ["qa"]
+
+[dependencies]
+unity-ui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+anyhow.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+gpui-component-assets.workspace = true
+async-channel.workspace = true
+flate2.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tga"] }
+rfd.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["x11", "wayland"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem"] }
