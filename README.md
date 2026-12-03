@@ -1,7 +1,52 @@
 # Unity Tools
 
-`unity-package-explorer` browses packages; `unity-project-cleaner` discovers projects and reviews cleanup candidates. Both use `unity-ui` for theme palettes, safety tones and the custom window titlebar.
+Standalone desktop utilities for working with Unity packages and projects outside the Unity Editor, built in Rust with GPUI `0.2.2` and `gpui-component` `0.5.1`.
 
-"Clean Selected" first opens a Review Clean screen that lists every item that will be deleted, its project, path, safety tier and size; cleaning starts only after you confirm there (Enter confirms, Esc cancels). The cleaner then removes the selected caches, build outputs, IDE files and unused packages to the Recycle Bin or permanently. There is no dry run, no backups, and `manifest.json` is never edited. Projects that are open in Unity are cleaned too (they are only marked with an informational badge). A running clean can be cancelled from the Clean button or with Esc: the current item finishes or is reported as partially deleted, and items not started yet are left untouched.
+## Workspace Crates
 
-Run `cargo run -p unity-package-explorer` or `cargo run -p unity-project-cleaner`. To capture the cleaner with synthetic projects only: `cargo run -p unity-project-cleaner --features qa --example project-cleaner-capture -- --demo - output.png`.
+- **[Unity Package Explorer](crates/package-explorer/README.md)** (`unity-package-explorer`) — Browse, preview, extract, and pack `.unitypackage` archives without Unity, including headless `--extract-here` and `--extract-here-smart` CLI modes.
+- **[Unity Project Cleaner](crates/project-cleaner/README.md)** (`unity-project-cleaner`) — Scan folders for Unity projects, review regenerable caches, IDE files, build outputs, and unused embedded packages, and reclaim disk space to the Recycle Bin or permanently.
+- **[`unity-ui`](crates/unity-ui)** (`unity-ui`) — Shared UI crate providing theme palettes (`UnityDarkClassic`, `AppUiDark`, `Light`), safety tones, and the custom cross-platform window titlebar.
+
+## Building and Running
+
+- **Toolchain**: Rust edition `2024` (minimum Rust `1.95` declared by `unity-package-explorer`).
+- **Linux**: Both app crates already enable the `x11` and `wayland` features on `gpui` for Linux targets.
+
+Run either app directly from the workspace root:
+
+```bash
+cargo run -p unity-package-explorer
+cargo run -p unity-project-cleaner
+```
+
+Run the workspace test suite:
+
+```bash
+cargo test --workspace
+```
+
+## Installing on Windows
+
+Build both release binaries and run the per-user installer from the workspace root:
+
+```powershell
+cargo build --release --workspace
+.\scripts\install-windows.ps1
+```
+
+The installer copies both executables to `%LOCALAPPDATA%\Programs\UnityTools`, creates Start Menu shortcuts, associates `.unitypackage` files with Unity Package Explorer, and registers the Windows Explorer context menu entries **Extract Here** and **Extract Here (Smart Folder)**.
+
+## QA Screenshots
+
+Each app includes a Windows-only QA screenshot example behind `--features qa`. For example, to capture Project Cleaner with synthetic demo projects:
+
+```powershell
+cargo run -p unity-project-cleaner --features qa --example project-cleaner-capture -- --demo - output.png
+```
+
+See the individual app READMEs for all capture states and modes.
+
+## License
+
+`crates/package-explorer` is licensed under the MIT License ([LICENSE](crates/package-explorer/LICENSE)). `crates/project-cleaner` and `crates/unity-ui` do not have a license file yet.
