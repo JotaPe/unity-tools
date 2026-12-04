@@ -21,3 +21,8 @@ tempfile = "3"
 [profile.release]
 lto = "thin"
 strip = true
+
+# gpui 0.2.2 -> zed-async-tar 0.5.0-zed pulls xattr 0.2.3, which references
+# removed libc::ENOATTR on Linux with libc >= 0.2.186.
+[patch.crates-io]
+xattr = { path = "patches/xattr-0.2.3" }
