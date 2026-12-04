@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-linux:
+    name: Build Linux (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GPUI system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            cmake \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcb1-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libwayland-dev \
+            libvulkan-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libssl-dev \
+            libgtk-3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Release build
+        run: cargo build --release --workspace
+
+      - name: Package Linux archive
+        run: |
+          mkdir -p dist/unity-tools-linux-x86_64
+          cp target/release/unity-package-explorer dist/unity-tools-linux-x86_64/
+          cp target/release/unity-project-cleaner dist/unity-tools-linux-x86_64/
+          cp README.md dist/unity-tools-linux-x86_64/
+          cp crates/package-explorer/LICENSE dist/unity-tools-linux-x86_64/
+          tar -czf dist/unity-tools-linux-x86_64.tar.gz -C dist unity-tools-linux-x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x86_64
+          path: dist/unity-tools-linux-x86_64.tar.gz
+
+  build-windows:
+    name: Build Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Release build
+        run: cargo build --release --workspace
+
+      - name: Package Windows archive
+        shell: pwsh
+        run: |
+          $stage = "dist/unity-tools-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/unity-package-explorer.exe $stage/
+          Copy-Item target/release/unity-project-cleaner.exe $stage/
+          Copy-Item scripts/install-windows.ps1 $stage/
+          Copy-Item README.md $stage/
+          Copy-Item crates/package-explorer/LICENSE $stage/
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/unity-tools-windows-x86_64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x86_64
+          path: dist/unity-tools-windows-x86_64.zip
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd release-assets
+          sha256sum unity-tools-linux-x86_64.tar.gz unity-tools-windows-x86_64.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release-assets/unity-tools-linux-x86_64.tar.gz
+            release-assets/unity-tools-windows-x86_64.zip
+            release-assets/SHA256SUMS.txt

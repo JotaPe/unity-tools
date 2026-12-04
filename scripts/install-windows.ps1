@@ -4,7 +4,7 @@
 #   - Extract Here (Smart Folder)
 [CmdletBinding()]
 param(
-    [string]$ReleaseDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release"),
+    [string]$ReleaseDir = $(if (Test-Path (Join-Path $PSScriptRoot "unity-package-explorer.exe")) { $PSScriptRoot } else { Join-Path (Split-Path -Parent $PSScriptRoot) "target\release" }),
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\UnityTools")
 )
 
