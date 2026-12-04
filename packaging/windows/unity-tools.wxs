@@ -1,0 +1,118 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Unity Tools"
+    Manufacturer="Unity Tools"
+    Version="$(var.ProductVersion)"
+    UpgradeCode="8E3C9D4A-5F2B-4E1C-9B6A-3D7E8F1A2C4B"
+    Scope="perUser">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="UnityTools" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Unity Tools" />
+    </StandardDirectory>
+
+    <Feature Id="ProductFeature" Title="Unity Tools" Level="1">
+      <ComponentGroupRef Id="AppBinaries" />
+      <ComponentGroupRef Id="AppShortcuts" />
+      <ComponentGroupRef Id="UnityPackageFileAssoc" />
+    </Feature>
+
+    <ComponentGroup Id="AppBinaries" Directory="INSTALLFOLDER">
+      <Component Id="PackageExplorerExe" Guid="*">
+        <File Id="UnityPackageExplorerExe" Source="$(var.ReleaseDir)\unity-package-explorer.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="ProjectCleanerExe" Guid="*">
+        <File Id="UnityProjectCleanerExe" Source="$(var.ReleaseDir)\unity-project-cleaner.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="ReadmeDoc" Guid="*">
+        <File Id="ReadmeMd" Source="$(var.RepoRoot)\README.md" KeyPath="yes" />
+      </Component>
+      <Component Id="LicenseDoc" Guid="*">
+        <File Id="LicenseFile" Source="$(var.RepoRoot)\crates\package-explorer\LICENSE" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="AppShortcuts" Directory="ApplicationProgramsFolder">
+      <Component Id="PackageExplorerShortcut" Guid="A9F74A21-2C66-4D88-8D3A-1D0B4F3E5A01">
+        <Shortcut
+          Id="StartMenuPackageExplorer"
+          Name="Unity Package Explorer"
+          Description="Browse, pack, extract, and regenerate GUIDs in Unity .unitypackage archives"
+          Target="[INSTALLFOLDER]unity-package-explorer.exe"
+          WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\UnityTools" Name="PackageExplorerShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="ProjectCleanerShortcut" Guid="B4D28E53-9A41-4F12-A3E7-6C8F2D1B4E02">
+        <Shortcut
+          Id="StartMenuProjectCleaner"
+          Name="Unity Project Cleaner"
+          Description="Scan Unity workspaces and safely reclaim caches, builds, and unused packages"
+          Target="[INSTALLFOLDER]unity-project-cleaner.exe"
+          WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\UnityTools" Name="ProjectCleanerShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="UnityPackageFileAssoc" Directory="INSTALLFOLDER">
+      <Component Id="UnityPackageRegistry" Guid="C7E19B84-3F75-4B29-9C4D-8E2A5F6C7D03">
+        <!-- File association: .unitypackage -> UnityPackageExplorer.Package -->
+        <RegistryKey Root="HKCU" Key="Software\Classes\.unitypackage">
+          <RegistryValue Type="string" Value="UnityPackageExplorer.Package" KeyPath="yes" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\UnityPackageExplorer.Package">
+          <RegistryValue Type="string" Value="Unity Package" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\UnityPackageExplorer.Package\DefaultIcon">
+          <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot;,0" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\UnityPackageExplorer.Package\shell\open\command">
+          <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\Applications\unity-package-explorer.exe\shell\open\command">
+          <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+
+        <!-- Explorer context menu: Extract Here (ProgID + SystemFileAssociations) -->
+        <RegistryKey Root="HKCU" Key="Software\Classes\UnityPackageExplorer.Package\shell\UnityPackageExplorer.ExtractHere">
+          <RegistryValue Type="string" Value="Extract Here" />
+          <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot;,0" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\UnityPackageExplorer.Package\shell\UnityPackageExplorer.ExtractHere\command">
+          <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot; --extract-here &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\SystemFileAssociations\.unitypackage\shell\UnityPackageExplorer.ExtractHere">
+          <RegistryValue Type="string" Value="Extract Here" />
+          <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot;,0" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\SystemFileAssociations\.unitypackage\shell\UnityPackageExplorer.ExtractHere\command">
+          <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot; --extract-here &quot;%1&quot;" />
+        </RegistryKey>
+
+        <!-- Explorer context menu: Extract Here (Smart Folder) -->
+        <RegistryKey Root="HKCU" Key="Software\Classes\UnityPackageExplorer.Package\shell\UnityPackageExplorer.ExtractHereSmart">
+          <RegistryValue Type="string" Value="Extract Here (Smart Folder)" />
+          <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot;,0" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\UnityPackageExplorer.Package\shell\UnityPackageExplorer.ExtractHereSmart\command">
+          <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot; --extract-here-smart &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\SystemFileAssociations\.unitypackage\shell\UnityPackageExplorer.ExtractHereSmart">
+          <RegistryValue Type="string" Value="Extract Here (Smart Folder)" />
+          <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot;,0" />
+        </RegistryKey>
+        <RegistryKey Root="HKCU" Key="Software\Classes\SystemFileAssociations\.unitypackage\shell\UnityPackageExplorer.ExtractHereSmart\command">
+          <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]unity-package-explorer.exe&quot; --extract-here-smart &quot;%1&quot;" />
+        </RegistryKey>
+      </Component>
+    </ComponentGroup>
+  </Package>
+</Wix>

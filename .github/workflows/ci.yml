@@ -53,7 +53,7 @@ jobs:
       - name: Release build
         run: cargo build --release --workspace
 
-      - name: Package Linux artifact
+      - name: Package Linux archive & AppImages
         run: |
           mkdir -p dist/unity-tools-linux-x86_64
           cp target/release/unity-package-explorer dist/unity-tools-linux-x86_64/
@@ -61,11 +61,14 @@ jobs:
           cp README.md dist/unity-tools-linux-x86_64/
           cp crates/package-explorer/LICENSE dist/unity-tools-linux-x86_64/
           tar -czf dist/unity-tools-linux-x86_64.tar.gz -C dist unity-tools-linux-x86_64
+          ./scripts/build-appimage.sh
 
       - uses: actions/upload-artifact@v4
         with:
           name: unity-tools-linux-x86_64
-          path: dist/unity-tools-linux-x86_64.tar.gz
+          path: |
+            dist/unity-tools-linux-x86_64.tar.gz
+            dist/*.AppImage
 
   windows:
     name: Windows (x86_64)
@@ -88,7 +91,7 @@ jobs:
       - name: Release build
         run: cargo build --release --workspace
 
-      - name: Package Windows artifact
+      - name: Package Windows archive & MSI
         shell: pwsh
         run: |
           $stage = "dist/unity-tools-windows-x86_64"
@@ -99,11 +102,14 @@ jobs:
           Copy-Item README.md $stage/
           Copy-Item crates/package-explorer/LICENSE $stage/
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/unity-tools-windows-x86_64.zip" -Force
+          .\scripts\build-msi.ps1
 
       - uses: actions/upload-artifact@v4
         with:
           name: unity-tools-windows-x86_64
-          path: dist/unity-tools-windows-x86_64.zip
+          path: |
+            dist/unity-tools-windows-x86_64.zip
+            dist/*.msi
 
   nix:
     name: Nix Flake (x86_64-linux)

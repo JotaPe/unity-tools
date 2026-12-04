@@ -1,5 +1,7 @@
 use crate::design::Palette;
 use gpui::{prelude::*, *};
+#[cfg(not(windows))]
+use gpui_component::InteractiveElementExt;
 use gpui_component::{ActiveTheme, Icon, IconName, Sizable};
 
 pub fn window_options() -> WindowOptions {

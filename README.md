@@ -37,6 +37,37 @@ cargo build --release --workspace
 
 The installer copies both executables to `%LOCALAPPDATA%\Programs\UnityTools`, creates Start Menu shortcuts, associates `.unitypackage` files with Unity Package Explorer, and registers the Windows Explorer context menu entries **Extract Here** and **Extract Here (Smart Folder)**.
 
+## Packaging
+
+### Windows Installer (`.msi`)
+
+Uses WiX Toolset v5 (installed automatically via `dotnet tool install --global wix` if not already present):
+
+```powershell
+.\scripts\build-msi.ps1 -Build
+```
+
+Produces `dist\unity-tools-<version>-x86_64.msi` (per-user installer with Start Menu shortcuts, `.unitypackage` file association, and Explorer context menu entries).
+
+### Linux AppImage (`.AppImage`)
+
+Uses `appimagetool` (downloaded automatically to `.cache/appimage/` if not in `PATH`):
+
+```bash
+./scripts/build-appimage.sh --build
+```
+
+Produces `dist/UnityPackageExplorer-<version>-x86_64.AppImage` and `dist/UnityProjectCleaner-<version>-x86_64.AppImage`.
+
+### Nix Flake (Linux)
+
+```bash
+nix build .#default                 # both apps
+nix run .#unity-package-explorer    # run Package Explorer
+nix run .#unity-project-cleaner     # run Project Cleaner
+nix develop                         # Rust + GPUI dev shell
+```
+
 ## QA Screenshots
 
 Each app includes a Windows-only QA screenshot example behind `--features qa`. For example, to capture Project Cleaner with synthetic demo projects:
