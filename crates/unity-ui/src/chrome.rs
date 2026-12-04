@@ -60,6 +60,22 @@ fn hwnd_of(window: &Window) -> Option<windows_sys::Win32::Foundation::HWND> {
     }
 }
 
+#[cfg(windows)]
+fn start_window_drag(window: &Window) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SC_MOVE, WM_SYSCOMMAND};
+    const SC_MOVE_CAPTION: usize = (SC_MOVE as usize) | 0x0002;
+    if let Some(hwnd) = hwnd_of(window) {
+        // SAFETY: `hwnd` is borrowed from the live `Window` on the UI thread.
+        // Releasing capture before posting `WM_SYSCOMMAND` (`SC_MOVE | HTCAPTION`)
+        // hands off the drag to Win32's native move loop without re-entering GPUI.
+        unsafe {
+            ReleaseCapture();
+            PostMessageW(hwnd, WM_SYSCOMMAND, SC_MOVE_CAPTION, 0);
+        }
+    }
+}
+
 fn toggle_maximize(window: &mut Window) {
     #[cfg(windows)]
     {
@@ -114,8 +130,11 @@ impl RenderOnce for TitleBar {
             .id("title-bar-drag")
             .flex_1()
             .h_full()
-            .min_w(px(16.0))
-            .window_control_area(WindowControlArea::Drag);
+            .min_w(px(16.0));
+        #[cfg(not(windows))]
+        {
+            drag = drag.window_control_area(WindowControlArea::Drag);
+        }
 
         #[cfg(target_os = "macos")]
         {
@@ -222,7 +241,7 @@ impl RenderOnce for TitleBar {
                 )
         };
 
-        div()
+        let bar = div()
             .id("title-bar")
             .flex()
             .flex_row()
@@ -233,7 +252,17 @@ impl RenderOnce for TitleBar {
             .pl(left_pad)
             .bg(p.tabbar)
             .border_b_1()
-            .border_color(p.divider)
+            .border_color(p.divider);
+        #[cfg(windows)]
+        let bar = bar.on_mouse_down(MouseButton::Left, |ev, window, cx| {
+            cx.stop_propagation();
+            if ev.click_count == 2 {
+                toggle_maximize(window);
+            } else {
+                start_window_drag(window);
+            }
+        });
+        bar
             .child(
                 div()
                     .flex()

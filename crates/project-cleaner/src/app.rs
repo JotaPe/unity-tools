@@ -947,6 +947,7 @@ impl ProjectCleaner {
                 .text_color(pal.muted)
                 .when(open, |d| d.bg(hv))
                 .hover(move |s| s.bg(hv))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.menu = if this.menu == Some(mi) {
                         None
