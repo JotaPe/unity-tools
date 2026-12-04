@@ -14,7 +14,12 @@ impl Explorer {
                 "Preferences…",
                 "Quit",
             ],
-            &["Select All", "Select None", "Invert Selection"],
+            &[
+                "Select All",
+                "Select None",
+                "Invert Selection",
+                "Regenerate GUIDs…",
+            ],
             &["List View", "Grid View", "Toggle Inspector", "Toggle Theme"],
             &["First Run Setup…", "Shortcuts", "About"],
         ];
@@ -60,6 +65,7 @@ impl Explorer {
                                     }
                                 }
                             }
+                            (1, 3) => this.open_regenerate_guids(cx),
                             (2, 0) => this.model.grid_view = false,
                             (2, 1) => this.model.grid_view = true,
                             (2, 2) => this.model.show_inspector = !this.model.show_inspector,

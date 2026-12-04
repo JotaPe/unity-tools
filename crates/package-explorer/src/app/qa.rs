@@ -46,7 +46,7 @@ pub fn start(
                                 if state == "error" {
                                     assert!(app.model.error.is_some());
                                 }
-                                if let Some(package) = &app.model.package {
+                                if let Some(package) = app.model.package.clone() {
                                     let image = state.contains("image");
                                     let grid_target = (state == "grid")
                                         .then(|| {
@@ -109,6 +109,17 @@ pub fn start(
                                     if state == "search" {
                                         app.model.query = ".cs".into();
                                         app.model.rows_dirty = true;
+                                    }
+                                    if state == "regen-guids" {
+                                        let folder = parent(&path).to_owned();
+                                        app.model.selected = package
+                                            .assets
+                                            .iter()
+                                            .filter(|a| parent(&a.path) == folder)
+                                            .take(3)
+                                            .map(|a| a.path.clone())
+                                            .collect();
+                                        app.open_regenerate_guids(cx);
                                     }
                                 }
                                 app.active_modal = match state.as_str() {

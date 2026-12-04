@@ -81,6 +81,11 @@ pub struct Explorer {
     selected_folders: std::collections::HashMap<String, usize>,
     pack_meta: bool,
     pack_tilde: bool,
+    regen_scope: crate::guid::GuidScope,
+    regen_rewrite_refs: bool,
+    regen_sync_folders: bool,
+    regen_output: Option<PathBuf>,
+    regen_plan: Option<crate::guid::GuidPlan>,
     original_prefs: Option<crate::preferences::AppPreferences>,
     active_modal: Option<modals::ActiveModal>,
     options: bool,
@@ -182,6 +187,11 @@ impl Explorer {
             selected_folders: Default::default(),
             pack_meta: true,
             pack_tilde: false,
+            regen_scope: crate::guid::GuidScope::All,
+            regen_rewrite_refs: true,
+            regen_sync_folders: true,
+            regen_output: None,
+            regen_plan: None,
             original_prefs: None,
             active_modal: first_run.then_some(modals::ActiveModal::FirstRunSetup),
             preview_fold: None,
@@ -251,7 +261,11 @@ impl Explorer {
             self.sync_settings();
             design::theme(self.variant(), Some(window), cx);
         }
-        if self.active_modal.take() == Some(modals::ActiveModal::FirstRunSetup) {
+        let closed = self.active_modal.take();
+        if closed == Some(modals::ActiveModal::RegenerateGuids) {
+            self.model.dismiss_regen_report();
+        }
+        if closed == Some(modals::ActiveModal::FirstRunSetup) {
             let _ = self.prefs.save();
         }
         self.focus.focus(window);
@@ -349,7 +363,9 @@ impl Explorer {
             return;
         }
         let mut handled = true;
-        if (mods.control || mods.platform) && mods.shift && key == "p" {
+        if (mods.control || mods.platform) && mods.shift && key == "g" {
+            self.open_regenerate_guids(cx);
+        } else if (mods.control || mods.platform) && mods.shift && key == "p" {
             self.active_modal = Some(modals::ActiveModal::PackFolder);
         } else if (mods.control || mods.platform) && mods.shift && key == "h" {
             self.model.extract_here();

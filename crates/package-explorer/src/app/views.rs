@@ -74,6 +74,7 @@ impl Explorer {
                     .cursor_pointer()
                     .hover(|el| el.bg(p.hover))
                     .child(name)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.menu = Some(i);
                         cx.notify();
@@ -304,6 +305,14 @@ impl Explorer {
                     cx.notify();
                 })),
                 none || self.model.busy.is_some(),
+            ))
+            .child(disabled_el(
+                ubtn("regen-guids", "Regenerate GUIDs…", p).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.open_regenerate_guids(cx);
+                    },
+                )),
+                none || self.model.busy.is_some() || self.model.regen_busy,
             ))
             .child(disabled_el(
                 ibtn("refresh", IconName::Redo, p).on_click(cx.listener(|this, _, window, cx| {
@@ -967,6 +976,11 @@ impl Explorer {
                                             cx.write_to_clipboard(ClipboardItem::new_string(
                                                 guid.clone(),
                                             ));
+                                        }),
+                                    ))
+                                    .child(ubtn("regen-guid", "Regenerate GUID…", p).on_click(
+                                        cx.listener(|this, _, _, cx| {
+                                            this.open_regenerate_guids(cx);
                                         }),
                                     )),
                             ),
@@ -1767,6 +1781,7 @@ impl Explorer {
                     .get_or_insert_with(|| self.prefs.clone());
                 self.preferences_modal(tab, cx)
             }
+            modals::ActiveModal::RegenerateGuids => self.regenerate_modal(cx),
             modal => self.setup_modal(modal, cx),
         };
         div()

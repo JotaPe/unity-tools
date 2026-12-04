@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 const MODES: &str = "overview list grid search selection metadata image empty error light dark \
 keyboard context context-folder context-multi extract extracting packing pack-done \
-prefs-general prefs-extraction prefs-shortcuts prefs-about pack-folder recent first-run";
+prefs-general prefs-extraction prefs-shortcuts prefs-about pack-folder recent first-run regen-guids";
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();

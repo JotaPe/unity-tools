@@ -1,5 +1,6 @@
 use super::views::ubtn;
 use super::*;
+use crate::guid::{GuidScope, RegenerateOptions};
 use crate::package::{ConflictPolicy, ExtractActivityStatus, ExtractOptions, FolderLayout};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +18,7 @@ pub enum ActiveModal {
     PackFolder,
     RecentPackages,
     FirstRunSetup,
+    RegenerateGuids,
 }
 
 pub(super) fn layout_label(v: FolderLayout) -> &'static str {
@@ -51,6 +53,83 @@ pub(super) fn cycle_conflict(o: &mut ExtractOptions) {
 }
 
 impl Explorer {
+    /// Opens the Regenerate GUIDs dialog for the open package.
+    pub(super) fn open_regenerate_guids(&mut self, cx: &mut Context<Self>) {
+        let Some(output) = self
+            .model
+            .package
+            .as_ref()
+            .map(|pk| crate::guid::default_output_path(&pk.source))
+        else {
+            return;
+        };
+        self.regen_scope = if self.model.selected.is_empty() {
+            GuidScope::All
+        } else {
+            GuidScope::Selected
+        };
+        self.regen_rewrite_refs = true;
+        self.regen_sync_folders = true;
+        self.regen_output = Some(output);
+        self.refresh_regen_plan();
+        self.active_modal = Some(ActiveModal::RegenerateGuids);
+        cx.notify();
+    }
+    /// Recomputes the GUID mapping preview from the current dialog options.
+    pub(super) fn refresh_regen_plan(&mut self) {
+        let scope = self.regen_scope_value();
+        let Some(package) = self.model.package.clone() else {
+            self.regen_plan = None;
+            return;
+        };
+        match crate::guid::plan_regeneration(
+            &package,
+            &self.model.selected,
+            scope,
+            self.regen_rewrite_refs,
+            self.regen_sync_folders,
+        ) {
+            Ok(plan) => self.regen_plan = Some(plan),
+            Err(err) => {
+                self.regen_plan = None;
+                self.model.error = Some(format!("{err:#}"));
+            }
+        }
+    }
+    fn regen_scope_value(&self) -> GuidScope {
+        if matches!(self.regen_scope, GuidScope::Selected) {
+            GuidScope::Selected
+        } else {
+            GuidScope::All
+        }
+    }
+    pub(super) fn pick_regen_output(&self, cx: &mut Context<Self>) {
+        let name = self
+            .regen_output
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Regenerated.unitypackage".into());
+        let modal = self.active_modal.clone();
+        cx.spawn(async move |this, cx| {
+            let file = rfd::AsyncFileDialog::new()
+                .add_filter("Unity Package", &["unitypackage"])
+                .set_file_name(name)
+                .save_file()
+                .await;
+            if let Some(file) = file {
+                let path = file.path().to_owned();
+                let _ = this.update(cx, |this, cx| {
+                    if this.active_modal != modal {
+                        return;
+                    }
+                    this.regen_output = Some(path);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
     pub(super) fn destination_label(&self) -> String {
         self.prefs
             .general
@@ -870,9 +949,481 @@ impl Explorer {
                     );
                 ("Set up Package Explorer", IconName::Settings, 620., 510.)
             }
-            ActiveModal::Preferences(_) => unreachable!(),
+            ActiveModal::Preferences(_) | ActiveModal::RegenerateGuids => unreachable!(),
         };
         self.modal_shell(title, icon, w, h, cx)
+            .child(body)
+            .child(foot)
+            .into_any_element()
+    }
+
+    /// Regenerate GUIDs dialog: scope and options, mapping preview, progress and result.
+    pub(super) fn regenerate_modal(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = design::palette_for(self.variant());
+        let pkg_name = self
+            .model
+            .package
+            .as_ref()
+            .and_then(|pk| pk.source.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "this package".into());
+        let file_count = self
+            .model
+            .package
+            .as_ref()
+            .map_or(0, |pk| pk.assets.iter().filter(|a| !a.is_folder()).count());
+        let selected_count = self.model.selected.len();
+        let has_selection = selected_count > 0;
+        let selected_on = has_selection && matches!(self.regen_scope, GuidScope::Selected);
+        let rewrite = self.regen_rewrite_refs;
+        let sync = self.regen_sync_folders;
+        let output = self.regen_output.clone();
+        let busy = self.model.regen_busy;
+        let progress = self.model.regen_progress.clone();
+        let report = self.model.regen_report.as_ref().map(|r| {
+            (
+                r.output.clone(),
+                r.regenerated,
+                r.refs_updated,
+                r.total_files,
+            )
+        });
+        let (remapped, total, refs) = self
+            .regen_plan
+            .as_ref()
+            .map_or((0, 0, 0), |pl| (pl.remapped_count, pl.total_files, pl.refs_updated));
+        let rows: Vec<(String, String, String, usize)> = self
+            .regen_plan
+            .as_ref()
+            .map(|pl| {
+                pl.entries
+                    .iter()
+                    .map(|e| (e.path.clone(), e.old_guid.clone(), e.new_guid.clone(), e.ref_count))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let stat_tile = move |label: &'static str, value: String| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .px(px(9.0))
+                .py(px(7.0))
+                .bg(p.field)
+                .border_1()
+                .border_color(p.field_border)
+                .rounded(px(3.0))
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(div().text_size(px(10.0)).text_color(p.ink_dim).child(label))
+                .child(
+                    div()
+                        .font_family("Consolas")
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.ink_strong)
+                        .child(value),
+                )
+        };
+        let card = move || {
+            div()
+                .flex_shrink_0()
+                .px_3()
+                .py(px(10.0))
+                .bg(p.panel)
+                .border_1()
+                .border_color(p.divider)
+                .rounded(px(4.0))
+                .flex()
+                .flex_col()
+                .gap_2()
+        };
+        let mut body = div()
+            .id("regen-body")
+            .flex_1()
+            .min_h_0()
+            .px_4()
+            .py(px(14.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .bg(p.window)
+            .overflow_y_scroll();
+        let foot: Div;
+        if let Some((out, regenerated, refs_updated, total_files)) = report {
+            let open_target = out.clone();
+            let reveal_target = out.clone();
+            body = body
+                .child(
+                    card()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .text_size(px(14.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.success)
+                                .child(Icon::new(IconName::Check).size(px(14.0)))
+                                .child("GUIDs Regenerated"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(stat_tile("REGENERATED", regenerated.to_string()))
+                                .child(stat_tile("REFS UPDATED", refs_updated.to_string()))
+                                .child(stat_tile("FILES", total_files.to_string())),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .text_size(px(11.0))
+                                .child(
+                                    div()
+                                        .w(px(82.0))
+                                        .flex_shrink_0()
+                                        .text_color(p.ink_muted)
+                                        .child("Output"),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .font_family("Consolas")
+                                        .text_color(p.ink)
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(out.display().to_string()),
+                                ),
+                        ),
+                )
+                .child(note(
+                    "The source package was not modified — only the new .unitypackage was written.",
+                    p,
+                ));
+            foot = footer(p)
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.success)
+                        .child("Done"),
+                )
+                .child(div().flex_1())
+                .child(ubtn("regen-reveal", "Show in Explorer", p).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        if let Err(err) = crate::package::reveal_in_file_manager(&reveal_target) {
+                            this.model.error = Some(format!("{err:#}"));
+                        }
+                        cx.notify();
+                    },
+                )))
+                .child(ubtn("regen-open", "Open Package", p).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        this.close_modal(window, cx);
+                        this.model.open(open_target.clone());
+                        this.refresh(window, cx);
+                    },
+                )))
+                .child(primary("regen-close", "Close", p).on_click(cx.listener(
+                    |this, _, window, cx| this.close_modal(window, cx),
+                )));
+        } else if busy {
+            let (done, steps, current) = progress.unwrap_or((0, 0, String::new()));
+            let ratio = if steps > 0 {
+                done as f32 / steps as f32
+            } else {
+                0.0
+            };
+            let current = if current.is_empty() {
+                "Preparing…".to_owned()
+            } else {
+                current
+            };
+            body = body.child(
+                card()
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(p.ink_strong)
+                            .child(format!("Regenerating GUIDs… ({done}/{steps})")),
+                    )
+                    .child(
+                        div()
+                            .h(px(6.0))
+                            .w_full()
+                            .rounded_full()
+                            .bg(p.field)
+                            .border_1()
+                            .border_color(p.field_border)
+                            .overflow_hidden()
+                            .child(div().h_full().w(relative(ratio)).bg(p.accent)),
+                    )
+                    .child(
+                        div()
+                            .font_family("Consolas")
+                            .text_size(px(11.0))
+                            .text_color(p.ink_dim)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(current),
+                    ),
+            );
+            foot = footer(p)
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(p.ink_muted)
+                        .child("Writing the new package…"),
+                )
+                .child(div().flex_1())
+                .child(ubtn("regen-cancel", "Cancel", p).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.model.cancel_regenerate_guids();
+                        this.refresh_regen_plan();
+                        cx.notify();
+                    },
+                )));
+        } else {
+            let can_start = remapped > 0 && output.is_some();
+            let scope_card = bordered(p)
+                .child(section("Scope", p))
+                .child(
+                    radio_card(
+                        "regen-scope-selected",
+                        format!("Selected group ({selected_count} files)"),
+                        "Regenerate GUIDs only for checked files & folders.".to_owned(),
+                        selected_on,
+                        has_selection,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if !this.model.selected.is_empty() {
+                            this.regen_scope = GuidScope::Selected;
+                            this.refresh_regen_plan();
+                            cx.notify();
+                        }
+                    })),
+                )
+                .child(
+                    radio_card(
+                        "regen-scope-all",
+                        format!("All files in package ({file_count} files)"),
+                        format!("Regenerate every GUID in {pkg_name} as a fresh copy."),
+                        !selected_on,
+                        true,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.regen_scope = GuidScope::All;
+                        this.refresh_regen_plan();
+                        cx.notify();
+                    })),
+                );
+            let options_card = bordered(p)
+                .child(section("Reference & output options", p))
+                .child(
+                    checkbox(
+                        "regen-rewrite-refs",
+                        "Rewrite internal references in text assets (.prefab, .mat, .unity, .asset, .controller, .meta)",
+                        rewrite,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.regen_rewrite_refs = !this.regen_rewrite_refs;
+                        this.refresh_regen_plan();
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    checkbox(
+                        "regen-sync-folders",
+                        "Keep folder GUIDs in sync with their .meta files",
+                        sync,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.regen_sync_folders = !this.regen_sync_folders;
+                        this.refresh_regen_plan();
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(px(110.0))
+                                .flex_shrink_0()
+                                .text_color(p.ink_muted)
+                                .child("Output Package"),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .h(px(22.0))
+                                .px_2()
+                                .flex()
+                                .items_center()
+                                .bg(p.field)
+                                .border_1()
+                                .border_color(p.divider)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .font_family("Consolas")
+                                .text_size(px(11.0))
+                                .child(
+                                    output
+                                        .as_ref()
+                                        .map(|o| o.display().to_string())
+                                        .unwrap_or_else(|| "Not selected".into()),
+                                ),
+                        )
+                        .child(ubtn("regen-output-browse", "…", p).on_click(cx.listener(
+                            |this, _, _, cx| this.pick_regen_output(cx),
+                        ))),
+                );
+            let mut list = div()
+                .id("regen-preview-list")
+                .max_h(px(96.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .bg(p.field)
+                .border_1()
+                .border_color(p.divider);
+            if rows.is_empty() {
+                list = list.child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .text_color(p.ink_muted)
+                        .child("No GUIDs to regenerate in this selection."),
+                );
+            }
+            for (i, (path, old, new, refs_in)) in rows.into_iter().enumerate() {
+                let (tag, tag_bg) = if refs_in > 0 {
+                    (format!("{refs_in} refs"), p.accent)
+                } else {
+                    ("updated".to_owned(), p.muted)
+                };
+                let old_short: String = old.chars().take(8).collect();
+                let new_short: String = new.chars().take(8).collect();
+                list = list.child(
+                    div()
+                        .id(("regen-row", i))
+                        .h(px(24.0))
+                        .flex_shrink_0()
+                        .px_2()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .border_b_1()
+                        .border_color(p.divider)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .font_family("Consolas")
+                                .text_size(px(11.0))
+                                .child(path),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .font_family("Consolas")
+                                .text_size(px(11.0))
+                                .text_color(p.ink_muted)
+                                .whitespace_nowrap()
+                                .child(format!("{old_short}… → {new_short}…")),
+                        )
+                        .child(pill(tag, tag_bg)),
+                );
+            }
+            let preview_card = bordered(p)
+                .child(
+                    div()
+                        .mt_2()
+                        .pb_1()
+                        .border_b_1()
+                        .border_color(p.divider)
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(11.0))
+                                .text_color(p.ink_muted)
+                                .child("GUID MAPPING PREVIEW"),
+                        )
+                        .child(pill(format!("{remapped} new GUIDs"), p.accent))
+                        .child(pill(format!("{refs} refs updated"), p.success)),
+                )
+                .child(list);
+            body = body
+                .child(scope_card)
+                .child(options_card)
+                .child(preview_card)
+                .child(note(
+                    "Non-destructive — the original .unitypackage is never modified. A new archive is written with remapped GUIDs and updated YAML references.",
+                    p,
+                ));
+            foot = footer(p)
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(p.ink_muted)
+                        .child(format!("{remapped} of {total} files · {refs} internal refs")),
+                )
+                .child(div().flex_1())
+                .child(ubtn("regen-cancel", "Cancel", p).on_click(cx.listener(
+                    |this, _, window, cx| this.close_modal(window, cx),
+                )))
+                .child(
+                    primary("regen-start", &format!("Regenerate {remapped} GUIDs"), p)
+                        .when(!can_start, |el| el.opacity(0.45).cursor_default())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.model.regen_busy {
+                                return;
+                            }
+                            let Some(output) = this.regen_output.clone() else {
+                                return;
+                            };
+                            if this
+                                .regen_plan
+                                .as_ref()
+                                .is_none_or(|pl| pl.remapped_count == 0)
+                            {
+                                return;
+                            }
+                            let Some(plan) = this.regen_plan.take() else {
+                                return;
+                            };
+                            let options = RegenerateOptions {
+                                scope: this.regen_scope_value(),
+                                rewrite_refs: this.regen_rewrite_refs,
+                                sync_folder_metas: this.regen_sync_folders,
+                                output,
+                            };
+                            this.model.start_regenerate_guids(plan, options);
+                            cx.notify();
+                        })),
+                );
+        }
+        self.modal_shell("Regenerate GUIDs", IconName::Redo, 660.0, 580.0, cx)
             .child(body)
             .child(foot)
             .into_any_element()
@@ -1821,7 +2372,7 @@ impl Explorer {
     }
 }
 
-const SHORTCUTS: [(&str, &str, &str); 13] = [
+const SHORTCUTS: [(&str, &str, &str); 14] = [
     ("Open Package…", "Global", "Ctrl+O"),
     ("Pack Folder…", "Global", "Ctrl+Shift+P"),
     ("Preferences", "Global", "Ctrl+,"),
@@ -1830,12 +2381,66 @@ const SHORTCUTS: [(&str, &str, &str); 13] = [
     ("Select All", "Browser", "Ctrl+A"),
     ("Extract Selected", "Browser", "Ctrl+E"),
     ("Extract Here", "Global", "Ctrl+Shift+H"),
+    ("Regenerate GUIDs…", "Global", "Ctrl+Shift+G"),
     ("Toggle Inspector", "Browser", "Alt+P"),
     ("Go to Parent Folder", "Browser", "Backspace"),
     ("Open Folder / Inspect", "Browser", "Enter"),
     ("Move Selection", "Browser", "Arrows"),
     ("Extend Selection", "Browser", "Shift+Arrows"),
 ];
+
+/// Selectable scope card: radio dot, bold title and muted detail line.
+fn radio_card(
+    id: &'static str,
+    title: String,
+    detail: String,
+    on: bool,
+    enabled: bool,
+    p: design::Palette,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .p_2()
+        .flex()
+        .items_start()
+        .gap_2()
+        .rounded(px(3.0))
+        .border_1()
+        .border_color(if on { p.accent } else { p.divider })
+        .bg(if on { p.selection } else { p.field })
+        .when(enabled, |el| el.cursor_pointer())
+        .when(!enabled, |el| el.opacity(0.45).cursor_default())
+        .child(
+            div()
+                .mt(px(2.0))
+                .size(px(14.0))
+                .flex_shrink_0()
+                .rounded_full()
+                .border_1()
+                .border_color(if on { p.accent } else { p.field_border })
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(on, |el| {
+                    el.child(div().size(px(6.0)).rounded_full().bg(p.accent))
+                }),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.ink_strong)
+                        .child(title),
+                )
+                .child(div().text_size(px(11.0)).text_color(p.ink_muted).child(detail)),
+        )
+}
 
 fn section(title: &str, p: design::Palette) -> Div {
     div()
