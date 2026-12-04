@@ -51,6 +51,13 @@ pub enum Work {
         include_tilde_folders: bool,
         cancel: Arc<AtomicBool>,
     },
+    RegenerateGuids {
+        generation: u64,
+        package: Arc<Package>,
+        plan: crate::guid::GuidPlan,
+        options: crate::guid::RegenerateOptions,
+        cancel: Arc<AtomicBool>,
+    },
 }
 
 pub enum Event {
@@ -88,6 +95,16 @@ pub enum Event {
     Packed {
         generation: u64,
         result: Result<PackSummary, String>,
+    },
+    RegenerateProgress {
+        generation: u64,
+        done: usize,
+        total: usize,
+        current: String,
+    },
+    Regenerated {
+        generation: u64,
+        result: Result<crate::guid::RegenerateReport, String>,
     },
 }
 
@@ -212,6 +229,32 @@ pub fn start(wake: async_channel::Sender<()>, events: mpsc::Sender<Event>) -> mp
                         },
                     );
                     send(Event::Packed {
+                        generation,
+                        result: result.map_err(|error| format!("{error:#}")),
+                    });
+                }
+                Work::RegenerateGuids {
+                    generation,
+                    package,
+                    plan,
+                    options,
+                    cancel,
+                } => {
+                    let result = crate::guid::regenerate_package(
+                        &package,
+                        &plan,
+                        &options,
+                        &cancel,
+                        |done, total, current| {
+                            send(Event::RegenerateProgress {
+                                generation,
+                                done,
+                                total,
+                                current: current.to_owned(),
+                            })
+                        },
+                    );
+                    send(Event::Regenerated {
                         generation,
                         result: result.map_err(|error| format!("{error:#}")),
                     });

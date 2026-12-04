@@ -243,6 +243,14 @@ pub struct Model {
     /// A short dismissable message (used when packing is canceled).
     pub notice: Option<String>,
     pack_id: u64,
+    /// True while GUID regeneration runs on the worker thread.
+    pub regen_busy: bool,
+    /// `(done, total, current path)` of the running GUID regeneration.
+    pub regen_progress: Option<(usize, usize, String)>,
+    /// The last finished GUID regeneration, shown as a result dialog.
+    pub regen_report: Option<crate::guid::RegenerateReport>,
+    /// Cancel flag of the running GUID regeneration.
+    regen_cancel: Option<Arc<AtomicBool>>,
 }
 
 impl Model {
@@ -298,6 +306,10 @@ impl Model {
             pack_result: None,
             notice: None,
             pack_id: 0,
+            regen_busy: false,
+            regen_progress: None,
+            regen_report: None,
+            regen_cancel: None,
         };
         if let Some(path) = initial {
             app.open(path);
@@ -307,7 +319,7 @@ impl Model {
 
     /// True while a long operation blocks opening, extracting or a second pack.
     pub fn is_busy(&self) -> bool {
-        self.busy.is_some() || self.pack.is_some()
+        self.busy.is_some() || self.pack.is_some() || self.regen_busy
     }
 
     pub fn open(&mut self, path: PathBuf) {
@@ -339,6 +351,12 @@ impl Model {
         if let Some(session) = self.extraction_session.take() {
             session.cancel.store(true, Ordering::Relaxed);
         }
+        if let Some(cancel) = self.regen_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.regen_busy = false;
+        self.regen_progress = None;
+        self.regen_report = None;
         self.cancel_preview();
         self.generation += 1;
         self.package = None;
@@ -453,6 +471,56 @@ impl Model {
     /// Closes the pack result dialog.
     pub fn dismiss_pack_result(&mut self) {
         self.pack_result = None;
+    }
+
+    /// Starts regenerating GUIDs described by `plan` on the worker thread.
+    pub fn start_regenerate_guids(
+        &mut self,
+        plan: crate::guid::GuidPlan,
+        options: crate::guid::RegenerateOptions,
+    ) {
+        if self.package.is_none() || self.regen_busy || self.is_busy() {
+            return;
+        }
+        let Some(package) = self.package.clone() else {
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.regen_busy = true;
+        self.regen_report = None;
+        self.regen_progress = Some((0, plan.total_files, String::new()));
+        self.regen_cancel = Some(cancel.clone());
+        self.error = None;
+        self.status = "Regenerating GUIDs...".into();
+        if let Err(err) = self.work.send(Work::RegenerateGuids {
+            generation: self.generation,
+            package,
+            plan,
+            options,
+            cancel,
+        }) {
+            self.regen_busy = false;
+            self.regen_progress = None;
+            self.regen_cancel = None;
+            self.status = "Regenerating GUIDs failed.".into();
+            self.error = Some(err.to_string());
+        }
+    }
+
+    /// Requests cancellation of the running GUID regeneration.
+    pub fn cancel_regenerate_guids(&mut self) {
+        if !self.regen_busy {
+            return;
+        }
+        if let Some(cancel) = &self.regen_cancel {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.status = "Canceling GUID regeneration...".into();
+    }
+
+    /// Closes the GUID regeneration result dialog.
+    pub fn dismiss_regen_report(&mut self) {
+        self.regen_report = None;
     }
 
     pub fn cancel_preview(&mut self) {
@@ -868,6 +936,42 @@ impl Model {
                         }
                         Err(error) => {
                             self.status = "Packing failed.".into();
+                            self.error = Some(error);
+                        }
+                    }
+                }
+                Event::RegenerateProgress {
+                    generation,
+                    done,
+                    total,
+                    current,
+                } if generation == self.generation && self.regen_busy => {
+                    self.regen_progress = Some((done, total, current));
+                }
+                Event::Regenerated { generation, result } if generation == self.generation => {
+                    let canceled = self
+                        .regen_cancel
+                        .take()
+                        .is_some_and(|cancel| cancel.load(Ordering::Relaxed));
+                    self.regen_busy = false;
+                    self.regen_progress = None;
+                    match result {
+                        Ok(report) => {
+                            self.status = if canceled {
+                                "GUID regeneration canceled.".into()
+                            } else {
+                                format!(
+                                    "Regenerated {} GUIDs · {} references updated",
+                                    report.regenerated, report.refs_updated
+                                )
+                            };
+                            self.regen_report = Some(report);
+                        }
+                        Err(_) if canceled => {
+                            self.status = "GUID regeneration canceled.".into();
+                        }
+                        Err(error) => {
+                            self.status = "Regenerating GUIDs failed.".into();
                             self.error = Some(error);
                         }
                     }
