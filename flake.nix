@@ -67,64 +67,60 @@
             let
               baseName = baseNameOf (toString path);
             in
-            !(baseName == "target" || baseName == ".git" || baseName == "result");
+            !(baseName == "target" || baseName == ".git" || baseName == "result" || baseName == "dist" || baseName == ".cache");
         };
 
-        mkApp =
-          {
-            pname,
-            description,
-            desktopName,
-            binName ? pname,
-            extraPostInstall ? "",
-          }:
-          rustPlatform.buildRustPackage {
-            inherit pname src nativeBuildInputs;
-            version = "0.1.0";
-            cargoLock.lockFile = ./Cargo.lock;
-            buildInputs = runtimeLibs;
-            cargoBuildFlags = [
-              "-p"
-              pname
-            ];
-            cargoTestFlags = [
-              "-p"
-              pname
-              "--tests"
-            ];
+        # Build the full workspace once so GPUI and shared crates are compiled only once.
+        unity-tools = rustPlatform.buildRustPackage {
+          pname = "unity-tools";
+          version = "0.1.0";
+          inherit src nativeBuildInputs;
+          cargoLock.lockFile = ./Cargo.lock;
+          buildInputs = runtimeLibs;
+          cargoBuildFlags = [ "--workspace" ];
+          cargoTestFlags = [
+            "--workspace"
+            "--tests"
+          ];
 
-            postInstall = ''
-              wrapProgram "$out/bin/${binName}" \
+          postInstall = ''
+            for bin in unity-package-explorer unity-project-cleaner; do
+              wrapProgram "$out/bin/$bin" \
                 --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath runtimeLibs}"
+            done
 
-              mkdir -p "$out/share/applications"
-              cat > "$out/share/applications/${binName}.desktop" <<EOF
-              [Desktop Entry]
-              Type=Application
-              Name=${desktopName}
-              Comment=${description}
-              Exec=$out/bin/${binName} %f
-              Terminal=false
-              Categories=Development;Utility;
-              EOF
-              ${extraPostInstall}
-            '';
+            mkdir -p "$out/share/applications" \
+                     "$out/share/icons/hicolor/scalable/apps" \
+                     "$out/share/mime/packages"
 
-            meta = with lib; {
-              inherit description;
-              mainProgram = binName;
-              platforms = platforms.linux;
-              license = licenses.mit;
-            };
-          };
+            cp packaging/linux/icons/unity-package-explorer.svg \
+              "$out/share/icons/hicolor/scalable/apps/unity-package-explorer.svg"
+            cp packaging/linux/icons/unity-project-cleaner.svg \
+              "$out/share/icons/hicolor/scalable/apps/unity-project-cleaner.svg"
 
-        unity-package-explorer = mkApp {
-          pname = "unity-package-explorer";
-          desktopName = "Unity Package Explorer";
-          description = "Browse, pack, extract, and regenerate GUIDs in Unity .unitypackage archives";
-          extraPostInstall = ''
-            sed -i '$a MimeType=application/x-unitypackage;' "$out/share/applications/unity-package-explorer.desktop"
-            mkdir -p "$out/share/mime/packages"
+            cat > "$out/share/applications/unity-package-explorer.desktop" <<EOF
+            [Desktop Entry]
+            Type=Application
+            Name=Unity Package Explorer
+            Comment=Browse, pack, extract, and regenerate GUIDs in Unity .unitypackage archives
+            Exec=$out/bin/unity-package-explorer %f
+            Icon=unity-package-explorer
+            Terminal=false
+            Categories=Development;Utility;
+            MimeType=application/x-unitypackage;
+            EOF
+
+            cat > "$out/share/applications/unity-project-cleaner.desktop" <<EOF
+            [Desktop Entry]
+            Type=Application
+            Name=Unity Project Cleaner
+            Comment=Scan Unity workspaces and safely reclaim caches, builds, and unused packages
+            Exec=$out/bin/unity-project-cleaner %f
+            Icon=unity-project-cleaner
+            Terminal=false
+            Categories=Development;Utility;
+            EOF
+
             cat > "$out/share/mime/packages/unity-package-explorer.xml" <<'EOF'
             <?xml version="1.0" encoding="UTF-8"?>
             <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
@@ -135,25 +131,53 @@
             </mime-info>
             EOF
           '';
-        };
 
-        unity-project-cleaner = mkApp {
-          pname = "unity-project-cleaner";
-          desktopName = "Unity Project Cleaner";
-          description = "Scan Unity workspaces and safely reclaim caches, builds, and unused packages";
-        };
-
-        unity-tools = pkgs.symlinkJoin {
-          name = "unity-tools-0.1.0";
-          paths = [
-            unity-package-explorer
-            unity-project-cleaner
-          ];
           meta = with lib; {
             description = "Unity Package Explorer and Project Cleaner";
+            mainProgram = "unity-package-explorer";
             platforms = platforms.linux;
             license = licenses.mit;
           };
+        };
+
+        mkAppSlice =
+          {
+            pname,
+            description,
+            extraLinks ? "",
+          }:
+          pkgs.runCommand "${pname}-0.1.0"
+            {
+              meta = with lib; {
+                inherit description;
+                mainProgram = pname;
+                platforms = platforms.linux;
+                license = licenses.mit;
+              };
+            }
+            ''
+              mkdir -p "$out/bin" \
+                       "$out/share/applications" \
+                       "$out/share/icons/hicolor/scalable/apps"
+              ln -s "${unity-tools}/bin/${pname}" "$out/bin/${pname}"
+              ln -s "${unity-tools}/share/applications/${pname}.desktop" "$out/share/applications/${pname}.desktop"
+              ln -s "${unity-tools}/share/icons/hicolor/scalable/apps/${pname}.svg" "$out/share/icons/hicolor/scalable/apps/${pname}.svg"
+              ${extraLinks}
+            '';
+
+        unity-package-explorer = mkAppSlice {
+          pname = "unity-package-explorer";
+          description = "Browse, pack, extract, and regenerate GUIDs in Unity .unitypackage archives";
+          extraLinks = ''
+            mkdir -p "$out/share/mime/packages"
+            ln -s "${unity-tools}/share/mime/packages/unity-package-explorer.xml" \
+              "$out/share/mime/packages/unity-package-explorer.xml"
+          '';
+        };
+
+        unity-project-cleaner = mkAppSlice {
+          pname = "unity-project-cleaner";
+          description = "Scan Unity workspaces and safely reclaim caches, builds, and unused packages";
         };
       in
       {

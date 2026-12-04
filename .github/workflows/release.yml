@@ -57,7 +57,7 @@ jobs:
           cp README.md dist/unity-tools-linux-x86_64/
           cp crates/package-explorer/LICENSE dist/unity-tools-linux-x86_64/
           tar -czf dist/unity-tools-linux-x86_64.tar.gz -C dist unity-tools-linux-x86_64
-          ./scripts/build-appimage.sh
+          bash scripts/build-appimage.sh
 
       - uses: actions/upload-artifact@v4
         with:
