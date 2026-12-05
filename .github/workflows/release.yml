@@ -20,6 +20,7 @@ env:
 jobs:
   build-linux:
     name: Build Linux (x86_64)
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +69,7 @@ jobs:
 
   build-windows:
     name: Build Windows (x86_64)
+    if: github.server_url == 'https://github.com'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

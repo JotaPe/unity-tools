@@ -16,6 +16,7 @@ env:
 jobs:
   linux:
     name: Linux (x86_64)
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +73,7 @@ jobs:
 
   windows:
     name: Windows (x86_64)
+    if: github.server_url == 'https://github.com'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -113,6 +115,7 @@ jobs:
 
   nix:
     name: Nix Flake (x86_64-linux)
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     steps:
       - name: Free runner disk space for Nix Rust build
